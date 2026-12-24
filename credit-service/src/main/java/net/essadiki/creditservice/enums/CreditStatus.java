@@ -1,4 +1,7 @@
 package net.essadiki.creditservice.enums;
 
-public class CreditStatus {
+public enum CreditStatus {
+    PENDING,
+    ACCEPTED,
+    REJECTED
 }

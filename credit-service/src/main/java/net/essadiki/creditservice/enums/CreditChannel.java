@@ -1,4 +1,6 @@
 package net.essadiki.creditservice.enums;
 
-public class CreditChannel {
+public enum CreditChannel {
+    ANGULAR,
+    TELEGRAM
 }
