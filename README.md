@@ -16,6 +16,21 @@ flowchart TD
     G -->|Découverte dynamique| E[Eureka Server :8761]
     G --> C[Customer Service :8056]
     G --> B[EBank Service :8057]
+    A[Angular :4200] --> G
+    A <-->|OIDC| K[Keycloak :8180]
+    G --> CR[Credit Service :8059]
+    CR --> DB[(H2 credit-db)]
+    CR -.-> E
+    CR -.->|Validation JWT| K
+    CR -->|Événements de crédit| KF[Kafka :9092]
+    KF --> N[Notification Service :8060]
+    N --> ND[(H2 notifications)]
+    G --> N
+    N -.->|Validation JWT| K
+    N -.-> E
+    T[Telegram] <--> BOT
+    BOT -->|MCP crédit| CR
+    A -->|Association sécurisée| G
     B -->|OpenFeign| C
     C --> H1[(H2 customer-db)]
     B --> H2[(H2 accounts-db)]
@@ -28,7 +43,7 @@ flowchart TD
     BOT -.-> E
 ```
 
-Le diagramme représente les composants et les intégrations **présents dans le code source**. Les captures du rapport joint documentent spécifiquement le fonctionnement des services client, bancaire, Gateway et Eureka ; elles ne constituent pas une validation d’exécution du chatbot.
+Le diagramme présente l’architecture fonctionnelle de la suite E-Bank, avec les deux parcours de dépôt, la sécurité et les échanges événementiels. Les sections suivantes décrivent les composants et les scénarios de référence.
 
 ## Modules du projet
 
@@ -39,6 +54,11 @@ Le diagramme représente les composants et les intégrations **présents dans le
 | `discovery-service` | `8761` | Annuaire de services avec Netflix Eureka |
 | `gateway-service` | `9999` | Point d’entrée et routage dynamique à l’aide de la découverte de services |
 | `ebank-bot` | `8058` | Assistant bancaire Spring AI, client MCP et intégration Discord |
+| `credit-service` | `8059` | Gestion sécurisée des demandes de crédit |
+| `ebank-frontend` | `4200` | Espaces Angular client et conseiller |
+| `Keycloak` | `8180` | Authentification OIDC et rôles |
+| `notification-service` | `8060` | Consommation des décisions et notifications client |
+| Apache Kafka | `9092` | Transport des événements de crédit |
 | `demo` | — | Module de démonstration présent dans le dépôt, distinct des services métiers documentés |
 
 Le dépôt contient également une application racine `ebank-ms-app`. Chaque service dispose de son propre `pom.xml` et de son Maven Wrapper. Le `pom.xml` racine ne déclare pas les services avec une section `<modules>` ; on peut donc les lancer séparément.
@@ -55,6 +75,11 @@ Le dépôt contient également une application racine `ebank-ms-app`. Chaque ser
 - **Lombok** : génération des constructeurs, accesseurs et builders.
 - **Spring AI 2.0.1**, **MCP** et **OpenAI** : assistant conversationnel et outils métier.
 - **Discord** : interface complémentaire de dialogue avec le bot.
+
+- **Angular**, **Bootstrap** et **Keycloak** : interface web, authentification OIDC et autorisation par rôles.
+- **Apache Kafka et Spring Kafka** : communication événementielle.
+- **Telegram Bot API et MCP** : dépôt conversationnel et suivi des crédits.
+- **Docker Compose** : démarrage de l’infrastructure locale.
 
 ## Organisation des fichiers
 
@@ -80,6 +105,10 @@ Projet---Syst-mes-Distribu-s-La-Totale-Architectures-Micro-services/
 │       ├── agents/EbankAIAgent.java
 │       ├── controllers/EbankChatbotController.java
 │       └── discord/DiscordBot.java
+├── credit-service/
+├── notification-service/
+├── ebank-frontend/
+├── docker-compose.yml
 ├── demo/
 ├── src/
 └── pom.xml
@@ -112,15 +141,15 @@ La liste et les trois opérations sont visibles sur les captures du rapport (pag
 
 ### Résultats du rapport
 
-![Liste des clients dans le navigateur](src/docs/screenshots/customer-rest.png)
+![Liste des clients dans le navigateur](images/customer-rest.png)
 
 *Figure 1 — Réponse JSON de `GET http://localhost:8056/customers`.*
 
-![Endpoints Customer Service dans Swagger](src/docs/screenshots/customer-swagger.png)
+![Endpoints Customer Service dans Swagger](images/customer-swagger.png)
 
 *Figure 2 — Documentation des opérations `GET /customers`, `POST /customers` et `GET /customers/{id}`.*
 
-![Résultat HTTP 200 pour la liste des clients](src/docs/screenshots/customer-swagger-response.png)
+![Résultat HTTP 200 pour la liste des clients](images/customer-swagger-response.png)
 
 *Figure 3 — Exécution d’une requête depuis Swagger UI, avec une réponse HTTP 200.*
 
@@ -155,11 +184,11 @@ Le client `CustomerRestClient` utilise l’annotation `@FeignClient(name = "cust
 
 ### Résultats du rapport
 
-![Endpoints EBank Service dans Swagger](src/docs/screenshots/ebank-swagger.png)
+![Endpoints EBank Service dans Swagger](images/ebank-swagger.png)
 
 *Figure 4 — Swagger UI pour `GET /accounts`, `POST /accounts` et `GET /accounts/{id}`.*
 
-![Réponse JSON des comptes](src/docs/screenshots/ebank-response.png)
+![Réponse JSON des comptes](images/ebank-response.png)
 
 *Figure 5 — Réponse HTTP 200 contenant les comptes bancaires, leurs soldes et les identifiants clients.*
 
@@ -234,6 +263,166 @@ $env:DISCORD_TOKEN="votre-token-discord"
 
 Ne publiez jamais de valeurs réelles de ces secrets dans le dépôt ou dans un rapport. Le coût et l’accès au modèle OpenAI dépendent du compte API utilisé.
 
+## 6. Credit Service — Gestion des demandes de crédit
+
+Le microservice `credit-service` (port **8059**) dispose d’une base H2 indépendante et persistante (`data/credit-db.mv.db`). Il gère le montant, la durée en mois, la référence, le client, le canal de dépôt, le statut, le motif et les dates de création et de décision.
+
+Les statuts sont `PENDING`, `ACCEPTED` et `REJECTED`. Les deux canaux métier sont `ANGULAR` et `TELEGRAM`. Une décision définitive conserve son statut, son motif et sa date.
+
+### Structure du microservice
+
+![Structure Credit Service](images/credit-structure.png)
+
+### Vérification du démarrage
+
+![Enregistrement Eureka](images/credit-eureka.png)
+
+![État du microservice](images/credit-health.png)
+
+### API REST
+
+| Méthode | Chemin | Accès |
+|---|---|---|
+| POST | `/api/credits` | CLIENT — déposer une demande |
+| GET | `/api/credits/my` | CLIENT — consulter ses demandes |
+| GET | `/api/credits/my/{reference}` | CLIENT — consulter sa demande |
+| GET | `/api/credits` | CONSEILLER — consulter les demandes |
+| PATCH | `/api/credits/{reference}/decision` | CONSEILLER — accepter ou refuser |
+
+Exemple de corps JSON pour un dépôt :
+
+```json
+{"amount": 50000, "durationMonths": 24}
+```
+
+Les premiers tests Swagger ont été réalisés avant l’intégration de Keycloak : création HTTP 201, consultation HTTP 200 et persistance H2. L’ancien en-tête `X-Client-Id` visible dans les captures n’est pas le mécanisme d’identité à utiliser dans la version sécurisée.
+
+![Création Swagger](images/credit-swagger-create.png)
+
+![Consultation Swagger](images/credit-swagger-list.png)
+
+![Persistance H2](images/credit-h2.png)
+
+## 7. Keycloak — Authentification et sécurité
+
+Keycloak 26.2.5 est démarré avec Docker Compose. L’application Angular utilise OpenID Connect et le flux Authorization Code avec PKCE. Le backend Spring Security valide les JWT et applique les autorisations métier ; l’identité du client doit provenir du token vérifié, et non d’un identifiant librement fourni.
+
+| Paramètre | Valeur |
+|---|---|
+| Serveur | `http://localhost:8180` |
+| Realm | `ebank-realm` |
+| Client OIDC public | `ebank-angular` |
+| Audience API | `ebank-api` |
+| Redirect URI | `http://localhost:4200/*` |
+| Web origin | `http://localhost:4200` |
+| Rôles | `CLIENT`, `CONSEILLER` |
+
+![Création du realm](images/keycloak-realm.png)
+
+![Rôle client](images/keycloak-role-client.png)
+
+![Rôle conseiller](images/keycloak-role-advisor.png)
+
+![Configuration OIDC](images/keycloak-oidc.png)
+
+![Audience JWT](images/keycloak-audience.png)
+
+Les comptes de démonstration sont `client1` (CLIENT) et `conseiller1` (CONSEILLER). Créer également `client2` pour tester l’isolation des demandes. Définir les mots de passe localement, sans les publier.
+
+## 8. Frontend Angular
+
+L’interface Angular est accessible sur `http://localhost:4200`. Elle communique avec Credit Service via le Gateway (port 9999) et un proxy de développement. Les requêtes protégées transportent le JWT dans l’en-tête Authorization.
+
+### Espace client
+
+Le client authentifié peut déposer une demande en renseignant le montant et la durée, puis consulter ses demandes, références et statuts.
+
+![Connexion Keycloak](images/angular-login.png)
+
+![Liste des demandes du client](images/angular-client.png)
+
+### Espace conseiller et tableau de bord
+
+Le conseiller dispose d’une interface de consultation et de traitement des demandes. Le tableau de bord présente les nombres de demandes en attente, acceptées et refusées, ainsi que le délai moyen entre dépôt et décision, avec filtre sur la période de dépôt. Les statistiques portent sur les demandes des deux canaux.
+
+![Gestion des demandes par le conseiller](images/angular-advisor.png)
+
+*Écran de gestion et formulaire de traitement des demandes.*
+
+## 9. Apache Kafka — Événements de crédit
+
+Le contrat événementiel repose sur le topic `credit-events` et deux types d’événements :
+
+| Événement | Déclencheur | Clé Kafka |
+|---|---|---|
+| `CREDIT_CREATED` | Enregistrement d’une demande Angular ou Telegram | Référence du crédit |
+| `CREDIT_DECIDED` | Enregistrement de la décision du conseiller | Référence du crédit |
+
+Chaque message contient `eventId`, `eventType`, `reference`, `clientId`, `status`, `reason`, `channel` et `timestamp`. La publication intervient après validation de la transaction H2. La référence sert à préserver l’ordre des événements d’un même crédit dans une partition.
+
+### Configuration locale de référence
+
+- Broker : `localhost:9092`, image `apache/kafka:3.9.1`, mode KRaft.
+- Topic : `credit-events`, une partition et un facteur de réplication de 1 pour le développement.
+- Producteur : sérialisation String, messages JSON, `acks=all`, idempotence activée.
+- Volume Docker persistant pour les données Kafka.
+
+```powershell
+docker compose up -d kafka
+docker exec ebank-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic credit-events --partitions 1 --replication-factor 1
+docker exec -it ebank-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic credit-events --from-beginning --property print.key=true
+```
+
+La publication après commit ne rend pas atomiques la transaction H2 et l’envoi Kafka. Un Transactional Outbox permettrait de renforcer la fiabilité en cas de panne du broker.
+
+## 10. Notification Service
+
+Le rôle de `notification-service` (port de référence 8060) est de consommer les événements `CREDIT_DECIDED` et de conserver les notifications dans une base indépendante et persistante. Les événements de création ne déclenchent pas de notification de décision.
+
+Le contrat de persistance comprend l’identifiant unique de l’événement, la référence du crédit, l’identité du client, le statut, le motif et la date. Une contrainte d’unicité sur `eventId` assure la déduplication, y compris après redémarrage. Le consommateur valide son offset après persistance réussie et utilise un groupe stable pour reprendre les messages non traités.
+
+L’espace Angular Notifications consulte les notifications du client authentifié via la Gateway. Le backend vérifie le JWT et filtre les données par identité vérifiée.
+
+## 11. Telegram — Association sécurisée et dépôt via MCP
+
+Le parcours Telegram repose sur une association entre le compte Telegram et l’identité E-Bank vérifiée par Keycloak. Le protocole d’association utilise un code temporaire, à usage unique, généré depuis une session Angular authentifiée et transmis au bot. Le serveur vérifie sa validité et associe l’identifiant Telegram à l’identité du client. Un nom d’utilisateur Telegram ou un identifiant saisi librement ne constitue pas une preuve d’identité.
+
+### Parcours de dépôt
+
+1. Le client associe son compte Telegram depuis Angular.
+2. Le bot recueille le montant et la durée en mois.
+3. Le bot récapitule les informations et demande une confirmation explicite.
+4. Après confirmation, un outil MCP transmet la demande à Credit Service avec l’identité associée et vérifiée.
+5. Credit Service applique les mêmes validations que pour Angular, attribue une référence et le statut `PENDING`, puis publie l’événement de création.
+6. Le bot communique la référence au client ; la demande apparaît dans son espace Angular.
+
+Une annulation ou interruption avant confirmation ne doit déclencher aucun enregistrement. Le contrôle de confirmation et de propriété doit être appliqué côté serveur, indépendamment des réponses du modèle IA. Les appels interservices doivent être authentifiés et l’identité associée vérifiée côté backend.
+
+## 12. Extension — Suivi des crédits via Telegram
+
+L’extension retenue est le suivi des demandes depuis le chatbot. Le contrat de l’outil MCP de consultation accepte une référence et utilise l’identité issue de l’association sécurisée. Il retourne le statut de la demande, et éventuellement le motif de décision, uniquement au propriétaire. Une référence appartenant à un autre client ne doit pas divulguer de données.
+
+Exemple de dialogue illustratif :
+
+> Client : Quel est le statut de ma demande CR-123 ?  
+> Bot : Votre demande CR-123 est acceptée.
+
+## 13. Scénarios de démonstration et critères d’acceptation
+
+| Scénario | Résultat attendu |
+|---|---|
+| Dépôt Angular avec `client1` | Référence unique, statut PENDING |
+| Dépôt Telegram confirmé avec le même client | Deuxième référence, canal TELEGRAM |
+| Consultation conseiller | Les deux demandes sont visibles |
+| Décision motivée sur la demande Telegram | Statut et motif conservés, dashboard actualisé |
+| Filtre sur la période de dépôt | Compteurs et délai moyen recalculés sur les demandes filtrées |
+| Lecture de la demande par `client2` | Accès refusé, aucune donnée divulguée |
+| Accès client au dashboard ou à la décision | Accès interdit côté serveur |
+| Conversation Telegram interrompue avant confirmation | Aucune nouvelle demande |
+| Arrêt du consommateur, décision puis redémarrage | Notification enregistrée après reprise |
+| Rejeu du même événement avec le même `eventId` | Une seule notification |
+| Suivi Telegram par référence | Statut de la demande du client uniquement |
+
 ## Exécution locale
 
 ### Prérequis
@@ -242,6 +431,8 @@ Ne publiez jamais de valeurs réelles de ces secrets dans le dépôt ou dans un 
 - **Git** pour récupérer le dépôt.
 - Connexion Internet lors de la résolution initiale des dépendances Maven.
 - Une clé API OpenAI et un token Discord **uniquement** pour démarrer le module `ebank-bot` avec ses intégrations configurées.
+
+- **Docker Desktop** avec Docker Compose, **Node.js** compatible Angular 20 et **npm** pour la suite crédit.
 
 ### Cloner le dépôt
 
@@ -283,6 +474,42 @@ cd .\ebank-bot
 
 **Remarque :** chaque bloc suppose un nouveau terminal ouvert à la racine du dépôt. L’ordre compte : EBank Service contacte Customer Service pour créer ses comptes de démonstration.
 
+### Démarrer la suite crédit
+
+Depuis la racine, créer un fichier `.env` local contenant `KEYCLOAK_ADMIN_PASSWORD` avec une valeur choisie localement, puis lancer :
+
+```powershell
+docker compose up -d keycloak kafka
+```
+
+Configurer le realm, le client OIDC, l’audience et les utilisateurs selon la section Keycloak. Dans deux nouveaux terminaux :
+
+```powershell
+cd .\credit-service
+.\mvnw.cmd spring-boot:run
+```
+
+```powershell
+cd .\ebank-frontend
+npm ci
+npm start
+```
+
+Ouvrir `http://localhost:4200`.
+
+### Configuration de référence des notifications et de Telegram
+
+Pour le service de notifications, utiliser le port 8060, le broker `localhost:9092`, le topic `credit-events`, un groupe consommateur stable (par exemple `credit-notifications`) et une base H2 persistante distincte. Le service doit être enregistré dans Eureka et protégé par Keycloak. Commande de lancement du module :
+
+```powershell
+cd .\notification-service
+.\mvnw.cmd spring-boot:run
+```
+
+Pour le bot, renseigner localement `TELEGRAM_BOT_TOKEN` et les paramètres de connexion MCP au service de crédit, en complément des variables Spring AI. Configurer les identifiants interservices nécessaires sans publier les secrets. Démarrer le bot après les services métiers. Les noms de paramètres et chemins des nouveaux modules constituent la configuration de référence de cette architecture.
+
+Ne pas versionner `.env`, `data/`, les caches Angular ni les répertoires de compilation.
+
 ### Vérifications rapides
 
 | Vérification | URL |
@@ -309,6 +536,10 @@ Le **rapport fourni (6 pages)** présente les vérifications suivantes :
 
 Le module Spring AI/MCP/Discord a été **identifié dans le code GitHub**, mais aucun test d’exécution correspondant n’est inclus dans les six pages du rapport partagé.
 
+### Validation de la suite crédit
+
+Les captures de la suite montrent le démarrage du service, les premiers tests REST et H2, la configuration Keycloak, la connexion Angular et les espaces client et conseiller. Les scénarios de démonstration de la section 13 définissent les critères d’acceptation fonctionnels et de sécurité de la suite.
+
 ## Captures d’écran
 
 Les noms de fichiers utilisés dans ce README correspondent aux images de preuve du rapport. Pour qu’elles s’affichent sur GitHub, créer un dossier `images/` à la racine et y placer les fichiers :
@@ -324,7 +555,11 @@ images/
 └── gateway-customers.png
 ```
 
+Les captures supplémentaires de la suite crédit sont fournies dans le dossier `images/` de l’archive de mise à jour.
+
 ## Conclusion
+
+La suite étend cette architecture avec un service de crédit indépendant, une authentification centralisée et des interfaces adaptées aux rôles client et conseiller. L’architecture événementielle Kafka découple les décisions de crédit et les notifications ; le parcours Telegram via MCP complète l’interface Angular et permet le suivi conversationnel.
 
 Ce projet montre comment construire un ensemble de services Spring Boot orientés métier, accessibles directement ou par un point d’entrée Gateway, et référencés dans Eureka. La séparation des responsabilités entre clients et comptes bancaires facilite la compréhension de la communication distribuée et des mécanismes de découverte. Le module `ebank-bot` prolonge l’architecture en ajoutant une interface conversationnelle fondée sur Spring AI et les outils MCP.
 
