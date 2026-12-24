@@ -525,38 +525,6 @@ Ne pas versionner `.env`, `data/`, les caches Angular ni les répertoires de com
 
 Pour examiner une base H2, utiliser l’URL JDBC correspondant au service. Les bases configurées avec `jdbc:h2:mem:` sont **en mémoire** et sont recréées au redémarrage de l’application.
 
-## Résultats obtenus et périmètre de validation
-
-Le **rapport fourni (6 pages)** présente les vérifications suivantes :
-
-1. **Customer Service :** lecture de trois clients depuis `/customers`, documentation Swagger et réponse HTTP 200 (pages 1–3).
-2. **EBank Service :** documentation Swagger des routes `/accounts` et réponse HTTP 200 avec les données des comptes (pages 4–5).
-3. **Discovery Service :** tableau de bord Eureka affichant `CUSTOMER-SERVICE`, `EBANK-SERVICE` et `GATEWAY-SERVICE` à l’état UP (page 5).
-4. **Gateway :** récupération d’une liste de clients depuis `localhost:9999/CUSTOMER-SERVICE/customers` (page 6).
-
-Le module Spring AI/MCP/Discord a été **identifié dans le code GitHub**, mais aucun test d’exécution correspondant n’est inclus dans les six pages du rapport partagé.
-
-### Validation de la suite crédit
-
-Les captures de la suite montrent le démarrage du service, les premiers tests REST et H2, la configuration Keycloak, la connexion Angular et les espaces client et conseiller. Les scénarios de démonstration de la section 13 définissent les critères d’acceptation fonctionnels et de sécurité de la suite.
-
-## Captures d’écran
-
-Les noms de fichiers utilisés dans ce README correspondent aux images de preuve du rapport. Pour qu’elles s’affichent sur GitHub, créer un dossier `images/` à la racine et y placer les fichiers :
-
-```text
-images/
-├── customer-rest.png
-├── customer-swagger.png
-├── customer-swagger-response.png
-├── ebank-swagger.png
-├── ebank-response.png
-├── eureka-dashboard.png
-└── gateway-customers.png
-```
-
-Les captures supplémentaires de la suite crédit sont fournies dans le dossier `images/` de l’archive de mise à jour.
-
 ## Conclusion
 
 La suite étend cette architecture avec un service de crédit indépendant, une authentification centralisée et des interfaces adaptées aux rôles client et conseiller. L’architecture événementielle Kafka découple les décisions de crédit et les notifications ; le parcours Telegram via MCP complète l’interface Angular et permet le suivi conversationnel.
@@ -567,4 +535,4 @@ Ce projet montre comment construire un ensemble de services Spring Boot orienté
 
 **Dépôt GitHub :** [fatizahraess/Projet---Syst-mes-Distribu-s-La-Totale-Architectures-Micro-services](https://github.com/fatizahraess/Projet---Syst-mes-Distribu-s-La-Totale-Architectures-Micro-services)
 
-**Contexte :** Travail pratique — systèmes distribués et architectures microservices.
+**Contexte :** Travail-pratique — systèmes distribués et architectures microservices.
