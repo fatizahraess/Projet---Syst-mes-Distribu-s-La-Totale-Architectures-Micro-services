@@ -32,3 +32,25 @@ build/
 ### VS Code ###
 .vscode/
 .env
+# Sensitive configuration
+.env
+.env.*
+!.env.example
+
+# H2 database
+data/
+*.mv.db
+*.trace.db
+
+# Angular
+node_modules/
+.cache/
+.angular/
+dist/
+
+# Maven
+target/
+
+# IntelliJ
+.idea/
+*.iml

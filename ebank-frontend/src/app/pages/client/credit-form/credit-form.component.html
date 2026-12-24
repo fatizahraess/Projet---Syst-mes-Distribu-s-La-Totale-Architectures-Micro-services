@@ -1,0 +1,119 @@
+<div class="container py-5">
+
+  <h2>Nouvelle demande de crédit</h2>
+  <p class="text-muted">
+    Renseignez les informations de votre financement.
+  </p>
+
+  <div class="card p-4 shadow-sm"
+       *ngIf="!result">
+
+    <form #form="ngForm"
+          (ngSubmit)="submit()">
+
+      <div class="mb-3">
+        <label class="form-label">
+          Montant du crédit (MAD)
+        </label>
+
+        <input type="number"
+               class="form-control"
+               name="amount"
+               [(ngModel)]="request.amount"
+               [disabled]="confirmation"
+               min="0.01"
+               step="0.01"
+               required>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label">
+          Durée en mois
+        </label>
+
+        <input type="number"
+               class="form-control"
+               name="duration"
+               [(ngModel)]="request.durationMonths"
+               [disabled]="confirmation"
+               min="1"
+               step="1"
+               required>
+      </div>
+
+      <button type="button"
+              class="btn btn-primary"
+              *ngIf="!confirmation"
+              [disabled]="form.invalid ||
+              request.amount <= 0 ||
+              request.durationMonths < 1"
+              (click)="confirmation = true">
+
+        Continuer
+
+      </button>
+
+      <div *ngIf="confirmation"
+           class="alert alert-info mt-3">
+
+        <h5>Confirmation de votre demande</h5>
+
+        <p>
+          Montant : {{ request.amount }} MAD
+        </p>
+
+        <p>
+          Durée : {{ request.durationMonths }} mois
+        </p>
+
+        <button type="submit"
+                class="btn btn-success me-2"
+                [disabled]="loading">
+
+          {{ loading ? 'Envoi...' : 'Confirmer' }}
+
+        </button>
+
+        <button type="button"
+                class="btn btn-secondary"
+                [disabled]="loading"
+                (click)="confirmation = false">
+
+          Modifier
+
+        </button>
+
+      </div>
+
+    </form>
+
+    <div class="alert alert-danger mt-3"
+         *ngIf="error">
+      {{ error }}
+    </div>
+
+  </div>
+
+  <div class="alert alert-success"
+       *ngIf="result">
+
+    <h4>Demande enregistrée avec succès</h4>
+
+    <p>Votre référence :</p>
+
+    <strong>{{ result.reference }}</strong>
+
+    <p class="mt-3">
+      Statut : En attente de traitement
+    </p>
+
+    <a routerLink="/client/credits"
+       class="btn btn-success">
+
+      Consulter mes demandes
+
+    </a>
+
+  </div>
+
+</div>
